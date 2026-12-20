@@ -1,48 +1,69 @@
-# Engineering and evaluation notes
+# Engineering notes
 
-## Data flow
+## Architecture and data flow
 
-The client sends a draft to POST /api/analyze. The current role, domain and redacted text select the policy. A rules pass identifies known noun phrases, action patterns, quantities, dates, owners and constraints. Each candidate refers to zero-based Unicode code point offsets with an exclusive end. The UI highlights those positions even after emoji. The question template supplies no evidence for missing decisions.
+`web/src/main.tsx` collects one request, selected role/domain and optional redaction edits. It sends the draft to `POST /api/analyze`. The FastAPI route validates the Pydantic `Draft`, optionally calls the OpenAI adapter only when the user opted in, then calls the deterministic `briefready.engine.analyze()` pipeline. AI candidates are not trusted as requirements: the engine validates exact source offsets, quote equality, explicit local wording, negation, uncertainty and overlap before use.
 
-With explicit consent and a key, OpenAI receives fixed extraction instructions, the domain and source. It has no tool access. Pydantic checks the schema. Offsets must match the exact source. Overlapping suggestions cannot replace rule findings. Unknown AI noun phrases need explicit nearby action wording and pass modality, negation and ambiguity checks before confirmation. An invalid response or timeout gets one retry, then the API falls back to the rules. This is a bounded heuristic verifier. It is not a general language entailment model.
+The local engine uses English regex/vocabulary rules for deliverables, functions, dates, money, responsibility, constraints and acceptance criteria. Each request evidence item stores a source identifier, exact quotation, and zero-based Unicode code-point offsets with an exclusive end. The React source view uses `Array.from()` so those offsets still align when the original includes emoji or other astral Unicode characters. Missing template fields have no fabricated source quote.
 
-A draft contains an append-only change stream. Client answers are separately labeled evidence. User edits stay unclear until verified and cannot resolve conflicting source statements through self-verification. Editing a requirement clears its completion flag. Reviewing after changes requires fresh approval. Suggestions are computed from the role and domain only after open questions reach zero and some work is confirmed. These are planning suggestions, never guarantees.
+Client answers and reviewer changes are appended to a `Draft.changes` stream. A client answer is recorded separately from the immutable request, associated with a requirement key and attributed to the source entered by the reviewer. User edits remain unclear until explicit verification; conflicts cannot be cleared by merely editing or self-verifying. Any changed analysis is recomputed before the reviewer saves another version.
 
-## Scoring and questions
+## Classification, questions and checklist
 
-Each applicable category contributes weight × confirmed decisions / total applicable decisions. Normalize by the sum of applicable weights and round the final percentage. Objective 15, scope 25, functionality 20, deadline and budget 15, responsibilities 10, acceptance 15. The score does not measure how much work is completed. Bands are below 50 for significant gaps, 50–79 for clarification and 80+ for well defined. Approval has a separate hard gate.
+- Extracted request items are Confirmed or Unclear; absent applicable fields are Missing.
+- Negative statements may be confirmed as exclusions but are never included in the positive deliverables checklist.
+- Vague, tentative, comparative and time-sensitive wording is marked Unclear by configured patterns.
+- Questions are created for every non-confirmed field. They are ordered by critical blocker, descending impact × likelihood risk, dependency rank, and stable insertion order.
+- When exact duplicate question wording occurs, the engine adds requirement-specific context. It does not merge separate requirement identities into a single multi-requirement question.
+- Only confirmed, positive deliverables appear in the checklist. Edits clear the associated checked state.
+- Approval is permitted only when no required questions remain and at least one deliverable is confirmed. Role/domain advice is generated only after approval and is not included as confirmed scope.
 
-A field's impact and likelihood are each 1 to 3. Products 1–2 are low, 3–4 medium and 6–9 high. A critical dependency can elevate severity. Conflicts lead the queue. Ties use dependency priority, then stable extraction or template order. These values are design assumptions for evaluation.
+## Readiness and risk
 
-## REST interface
+For each applicable category `g`, compute `weight(g) × confirmed(g) / total(g)`. Sum those values, divide by the sum of weights for categories present, multiply by 100, and round to an integer:
 
-| Route | Purpose |
+`score = round(100 × Σ(weight × confirmed / total) / Σ(weight))`
+
+Weights are Objective 15, Scope 25, Functionality 20, Deadline/Budget 15, Responsibilities 10 and Acceptance 15. The score is a weighted requirement-confirmation measure, not project completion or a probability of success. Missing and unclear fields do not count as confirmed. Approval has an additional hard gate.
+
+Each field has configured impact and likelihood on a 1–3 scale; risk is their product. Severity is Low for 1–2, Medium for 3–4, High for 6–9, with critical fields promoted to High. Conflict items use the highest configured impact/likelihood. These are expert-authored design assumptions, not empirically calibrated measurements.
+
+## Persistence
+
+SQL mode uses SQLAlchemy entities in `briefready/storage.py`: `Project`, `Revision`, `Source` and `Requirement`. A revision stores its full draft snapshot and derived unresolved questions/checklist/confirmed keys. Sources and requirement evidence are also persisted as JSON-backed snapshot fields. SQL mode supports SQLite by default and PostgreSQL via `DATABASE_URL`; Alembic migrations are in `migrations/`. SQL project routes require `X-Brief-Session`, a random 64-hex browser token whose SHA-256 digest is stored as the owner key. Records are lazily pruned after 30 days.
+
+Browser mode uses IndexedDB in `web/src/data.ts` for project metadata and draft versions. The current public Vercel deployment reports `browser: true` and `ai: false` through `/api/config` (checked 2026-12-20). Its persistence is local to the browser profile; it is not hosted PostgreSQL or cross-device storage.
+
+## AI adapter
+
+`briefready/ai.py` calls OpenAI Chat Completions only after explicit consent and only when server-side `OPENAI_API_KEY` exists. The default model is `gpt-4.1-mini`, configurable using `OPENAI_MODEL`. It requests strict JSON-schema output for at most 25 candidates, uses a 9-second HTTP timeout, retries once, and returns to deterministic rules on unavailable keys, provider errors, malformed output or schema failures. The request text is not logged by this module. The adapter does not have tools or direct database access.
+
+The current public deployment reports AI disabled. Local tests mock timeout, provider error and malformed response behavior; no live provider call was made for this completion. A key is optional and must never be exposed as a frontend variable.
+
+## HTTP API
+
+| Method and route | Purpose |
 |---|---|
-| GET /api/config | Available roles, domains, AI and storage mode |
-| POST /api/analyze | Stateless analysis of {draft, consent} |
-| GET /api/projects | List this anonymous session’s saved SQL briefs |
-| POST /api/projects | Save a new SQL brief with {draft} |
-| GET /api/projects/{id}?version=1 | Reopen the specified version, default latest |
-| POST /api/projects/{id}/versions | Save with {draft, version}, rejecting stale writes |
-| POST /api/projects/{id}/analyze | Recompute the saved draft |
-| PATCH /api/projects/{id}/requirements/{key} | Append a reviewed change with {change, version} |
-| POST /api/projects/{id}/answers | Append an attributed answer to a saved project |
-| POST /api/projects/{id}/review?version=N | Approve a fully resolved version with a JSON body |
-| DELETE /api/projects/{id} | Remove all versions through cascading deletion |
+| `GET /api/config` | Returns roles, domains, AI-availability and browser-storage flags. |
+| `POST /api/analyze` | Stateless analysis of `{draft, consent}`; returns analysis, candidates and fallback message. |
+| `GET /api/projects` | Lists SQL projects owned by the session token. |
+| `POST /api/projects` | Creates and persists a new SQL project/revision. |
+| `GET /api/projects/{pid}?version=N` | Loads a selected SQL project revision. |
+| `DELETE /api/projects/{pid}` | Deletes an owner-scoped project and cascaded revisions. |
+| `POST /api/projects/{pid}/versions` | Saves a new immutable-text revision with optimistic version checking. |
+| `POST /api/projects/{pid}/analyze` | Recomputes a saved draft. |
+| `PATCH /api/projects/{pid}/requirements/{key}` | Appends a reviewer change to a saved project. |
+| `POST /api/projects/{pid}/answers` | Appends an attributed client answer to a saved project. |
+| `POST /api/projects/{pid}/review?version=N` | Approves a ready saved project; version is a query parameter. |
 
-SQL routes require a 64-character lowercase hexadecimal X-Brief-Session token. The browser repository implements list, save, version reads and deletion locally when browser storage is enabled. The UI stages all changes in memory until an explicit save. Reopening an earlier version starts a separate copy.
+The React UI submits analysis and stages changes through `POST /api/analyze`; it saves complete versions through the repository abstraction. In browser mode, the repository implements list/read/save/delete in IndexedDB. The SQL mutation routes for answers, requirements and review exist, but the current frontend does not call those routes directly.
 
-## Responsible use
+## Security and operations
 
-- Submissions are untrusted data. The frontend renders text through React. No code or client messages are executed. The API enforces input size, JSON content, response headers, parameterized database operations and process-local rate limits. For high traffic use a shared limiter and provider spending limits.
-- Only save anonymized requests you have permission to process. Review automatic replacements manually. Raw request logging is disabled in the supplied launch command. Deployment operators must check infrastructure logs and backup policies.
-- SQL storage rejects expired records after 30 days since the last save. Writes and list requests prune expired rows. IndexedDB prunes during storage access. Expiry is lazy, so physical deletion may occur later. Manual deletion removes live versions, not copies someone previously exported.
-- The browser session is a bearer capability. Clearing the token loses access. Anyone with access to the same browser profile may read it. There is no cross-device recovery in demo mode.
+API middleware checks JSON content type, request size, and a process-local rate limit; sets cache-control and security headers; and has a custom request-validation response. There is no CORS middleware, dedicated health endpoint, authentication account system, structured application logger, or shared multi-instance rate limiter. Same-origin deployment is the documented setup. Browser SQL tokens are bearer capabilities without recovery. Operators must configure TLS, least-privilege DB credentials, infrastructure logs, backups and provider policies.
 
-## Evaluation protocol
+## Validation and known limits
 
-Tests cover 40 synthetic requests, including ten explicit edge or adversarial cases, and separate regression tests. These are repeatable software checks, not human-annotated quality measurements. Browser checks cover source highlights, independent copies, client answers, review lock, persistence, versioning, deletion and responsive widths. axe-core checks the intake screen and five review tabs. No claim of full accessibility conformance follows.
+`tests/test_review.py` exercises synthetic requirement cases, exact evidence, rules, scoring, answer replay, owner isolation, optimistic version conflicts, retention, and mocked AI failure. `tests/browser.py` covers the main browser workflow and responsive widths; `tests/accessibility.py` checks the intake and five review tabs using axe-core. Results are reported in `output/TEST_REPORT.md`; test outcomes do not establish extraction accuracy for real customer requests.
 
-For the next study, obtain consent from 15–20 adults across freelancers, student teams, managers and small businesses. Ask about incomplete requests, changes, time spent clarifying, delays, payment disputes, documentation methods and interest. Collect one anonymized example if consented. Interview one or two from each group. Record counts and denominators separately for multiple-choice answers.
-
-Two reviewers should label the same anonymized requests independently, reconcile disagreements, and freeze a held-out set. Compare a manual template, a direct model prompt and this pipeline. Record model and prompt versions, unsupported confirmations, elapsed minutes, relevance and task completion. Report precision, recall and F1 for extraction, ambiguity and missed decisions. For paired timed tests counterbalance task order with 8–10 consenting users. Publish sample sizes, medians, ranges and failures. The proposed targets are extraction and ambiguity F1 ≥ 0.85, missing decisions F1 ≥ 0.80, unsupported confirmations ≤ 5%, median time saved ≥ 30%, question rating ≥ 4/5, unassisted completion ≥ 90% and valid runs ≥ 95%. These remain targets.
+The rules are English-focused and can miss indirect wording, novel terminology, complex negation, alternatives, contextual dates, multiple currencies and release boundaries. Human review remains necessary. The original Round 1 proposal PDF was not present in the repository or public repository tree during this audit, so proposal wording and prior template provenance cannot be independently checked.

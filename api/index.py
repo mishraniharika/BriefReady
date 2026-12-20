@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import hashlib
+from typing import Optional
 import os
 import re
 import threading
@@ -12,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 
 from briefready import storage as store
 from briefready.ai import extract_ai
@@ -89,6 +93,14 @@ async def bad_data(request, exc):
     )
 
 
+@app.exception_handler(SQLAlchemyError)
+async def storage_failure(request, exc):
+    return JSONResponse(
+        {"detail": "Project storage is temporarily unavailable."},
+        status_code=503,
+    )
+
+
 def owner(request: Request):
     token = request.headers.get("X-Brief-Session", "")
     if not re.fullmatch(r"[a-f0-9]{64}", token):
@@ -140,7 +152,7 @@ def create(body: Snapshot, user=Depends(owner)):
 
 
 @app.get("/api/projects/{pid}")
-def read(pid: str, version: int | None = None, user=Depends(owner)):
+def read(pid: str, version: Optional[int] = None, user=Depends(owner)):
     return store.load(user, pid, version)
 
 
@@ -167,7 +179,7 @@ class Modification(BaseModel):
 
 @app.patch("/api/projects/{pid}/requirements/{key}")
 @app.post("/api/projects/{pid}/answers")
-def change(pid: str, body: Modification, key: str | None = None, user=Depends(owner)):
+def change(pid: str, body: Modification, key: Optional[str] = None, user=Depends(owner)):
     d = Draft.model_validate(store.load(user, pid)["draft"])
     if (
         key

@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from api.index import app
 from briefready import storage as st
@@ -170,10 +171,79 @@ def test_ai_retry_and_fallback(monkeypatch):
     ) as call:
         assert not extract_ai(draft())[0] and call.call_count == 2
     with patch("briefready.ai.httpx.post") as call:
+        call.return_value.raise_for_status.side_effect = httpx.HTTPStatusError(
+            "provider error",
+            request=httpx.Request("POST", "https://api.openai.com/v1/chat/completions"),
+            response=httpx.Response(503),
+        )
+        assert not extract_ai(draft())[0] and call.call_count == 2
+    with patch("briefready.ai.httpx.post") as call:
         call.return_value.json.return_value = {
             "choices": [{"message": {"content": "bad"}}]
         }
         assert not extract_ai(draft())[0] and call.call_count == 2
+
+
+def test_analysis_without_ai_key_uses_local_rules(client, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    d = draft()
+    with patch("briefready.ai.httpx.post") as call:
+        response = client.post(
+            "/api/analyze",
+            json={"draft": d.model_dump(), "consent": True},
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["message"] == "AI is unavailable. Used local rules."
+    assert body["candidates"] == []
+    assert body["result"] == analyze(d)
+    call.assert_not_called()
+
+
+def test_malformed_request_returns_safe_validation_error(client):
+    response = client.post("/api/analyze", json={"draft": {}})
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "Check the request, role, domain and field lengths."
+    }
+
+
+def test_database_failure_returns_safe_service_error(client, monkeypatch):
+    def fail(_):
+        raise OperationalError(
+            "SELECT 1",
+            {},
+            Exception("private database connection detail"),
+        )
+
+    monkeypatch.setattr(st, "listing", fail)
+    with TestClient(
+        app,
+        headers={"x-brief-session": "a" * 64},
+        raise_server_exceptions=False,
+    ) as failing:
+        response = failing.get("/api/projects")
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Project storage is temporarily unavailable."
+    }
+    assert "private database connection detail" not in response.text
+
+
+def test_unicode_evidence_offsets_and_negative_constraints():
+    d = draft(
+        "🎨 Build a website. No login. No payment gateway.",
+        domain="Technology",
+    )
+    result = analyze(d)
+    for item in result["items"]:
+        for evidence in item["evidence"]:
+            if evidence["source"] == "request":
+                assert d.text[evidence["start"] : evidence["end"]] == evidence["quote"]
+    assert [bykey(result, key)["value"] for key in result["checklist"]] == ["website"]
+    assert not any(
+        key in result["checklist"] for key in ("item_login", "item_payment", "gateway")
+    )
 
 
 def test_limits():
@@ -182,6 +252,16 @@ def test_limits():
             draft(t)
     assert analyze(draft("x" * 6000))["score"] == 0
     assert len(DOMAINS) == len(ROLES) == 7
+
+
+def test_role_label_and_legacy_saved_role():
+    assert list(ROLES)[-1] == "Client / small business owner"
+    legacy = Draft(
+        text="Build a project",
+        domain="Technology",
+        role="Client / business owner",
+    )
+    assert legacy.role == "Client / small business owner"
 
 
 @pytest.fixture
@@ -256,3 +336,111 @@ def test_manual_item():
     assert "manual_1" in analyze(d)["checklist"]
     d.changes.append(change("manual_1", "", "reset"))
     assert not any(h["key"] == "manual_1" for h in analyze(d)["items"])
+
+
+def test_m2_retention_not_deadline_and_c5_retention_conflict():
+    r = analyze(draft("Build a website. Retain records for 30 days and delete them after 7 days."))
+    assert bykey(r, "deadline")["status"] == "Missing"
+    conflict = bykey(r, "retention_conflict")
+    assert conflict["conflict"] and conflict["status"] == "Unclear"
+    assert len(conflict["evidence"]) == 2
+
+
+def test_c5_offline_online_conflict():
+    r = analyze(draft("Build an app that works offline, but only while connected to the cloud."))
+    conflict = bykey(r, "offline_online_conflict")
+    assert conflict["conflict"] and conflict["status"] == "Unclear"
+    assert len(conflict["evidence"]) == 2
+
+
+def test_m5_subjective_and_proper_name():
+    r1 = analyze(draft("Build a website with a delightful, cutting-edge, effortless experience."))
+    unclear_vals = " ".join(h["value"].lower() for h in r1["items"] if h["status"] == "Unclear")
+    assert "delightful" in unclear_vals
+    assert "cutting-edge" in unclear_vals
+    assert "effortless" in unclear_vals
+
+    r2 = analyze(draft("The project is named Modern. Build a website."))
+    assert not any(h["value"].lower() == "modern" and h["status"] == "Unclear" for h in r2["items"])
+
+
+def test_c2_high_score_with_unresolved_blocker():
+    d = draft(
+        "Goal is to sell clothing online. Build an e-commerce website with product catalogue, shopping cart, and payment. "
+        "Pages: Home, Shop, Cart, Checkout. Budget is $5000. Client will provide product photos. "
+        "Accepted when all pages load under 2 seconds and UAT passes."
+    )
+    r = analyze(d)
+    assert r["score"] >= 80
+    assert r["blockers"] >= 1
+    assert not r["ready"]
+
+
+def test_c1_ai_mocked_success_and_validation(monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    req = "Build a website with dark mode and loyalty program."
+    ok_resp = Mock()
+    ok_resp.json.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "candidates": [
+                                {
+                                    "category": "features",
+                                    "status": "Confirmed",
+                                    "source_id": "request",
+                                    "quote": "loyalty program",
+                                    "start": req.index("loyalty program"),
+                                    "end": req.index("loyalty program") + len("loyalty program"),
+                                    "rationale": "Explicitly requested",
+                                }
+                            ]
+                        }
+                    )
+                }
+            }
+        ]
+    }
+    with patch("briefready.ai.httpx.post", return_value=ok_resp):
+        cands, msg = extract_ai(draft(req))
+        assert len(cands) == 1 and "OpenAI" in msg
+
+    # Timeout and provider error fallback
+    with patch("briefready.ai.httpx.post", side_effect=httpx.TimeoutException("timeout")):
+        cands, _ = extract_ai(draft(req))
+        assert cands == []
+    with patch("briefready.ai.httpx.post", side_effect=httpx.HTTPStatusError("500", request=Mock(), response=Mock())):
+        cands, _ = extract_ai(draft(req))
+        assert cands == []
+
+    # Invalid source_id, bad span, and negation are rejected by local validation
+    from briefready.engine import Candidate
+
+    d = draft("Build a website without a loyalty program.")
+    d.candidates = [
+        Candidate(
+            category="features",
+            status="Confirmed",
+            source_id="request",
+            quote="wrong quote",
+            start=24,
+            end=35,
+            rationale="Mismatched span",
+        ),
+        Candidate(
+            category="features",
+            status="Confirmed",
+            source_id="request",
+            quote="loyalty program",
+            start=26,
+            end=41,
+            rationale="Negated in request",
+        ),
+    ]
+    r = analyze(d)
+    assert "ai_24" not in r["checklist"]
+    assert "ai_26" not in r["checklist"]

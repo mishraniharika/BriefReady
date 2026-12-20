@@ -1,54 +1,69 @@
-# Round 2 feature and submission notes
+# Round 2 implementation notes
 
-**BriefReady · Claude’s-Plan · CodeUnited India 2026**
+**BriefReady · Claude's Plan · CodeWarriors India 2026 (official event page)**
 
 - [Working application](https://briefready-claudes-plan.vercel.app/)
-- [Public source repository](https://briefready-claudes-plan.vercel.app/source/)
-- [Updated project PDF](https://briefready-claudes-plan.vercel.app/round-2.pdf)
-- [Repository ZIP](https://briefready-claudes-plan.vercel.app/BriefReady.zip)
+- [Public GitHub repository](https://github.com/mishraniharika/BriefReady)
+- [Official event page](https://wecodecoders.in/events/codewarriors-india)
+- [Round 2 form](https://docs.google.com/forms/d/e/1FAIpQLSc9K7IAQeWepuwqKs638Ra5omWQfMCLki_JdzfGlQrUDVmIZA/viewform)
 
-## What shipped
+The official event page currently names CodeWarriors India 2026 and lists the Round 2 window as 19–22 December, with the 72-hour round ending 22 December 2026 at 10:00 IST. The form offers both CodeWarriors India 2026 and CodeUnited India 2026. The actual event option used in this team's Round 1 registration cannot be verified from this repository and must be confirmed by the team.
 
-| ID | Capability | What a judge can check |
+## What is implemented
+
+| ID | Capability | Implementation and verification |
 |---|---|---|
-| M1 | Single request | Paste up to 6,000 characters. Preview common redactions before choosing the immutable source. |
-| M2 | Typed extraction | Identify outputs, features, owners, dates, budget, constraints and acceptance details. |
-| M3 | Classification | Filter Confirmed, Unclear and Missing, with reasons and provenance. |
-| M4 | Evidence mapping | Select a finding. Read the exact highlighted span or the separately attributed answer. |
-| M5 | Ambiguity | Inspect subjective, comparative, tentative and time-sensitive wording. |
-| M6 | Missing decisions | Domain questions identify open fields without fabricated quotations. |
-| M7 | Structured brief | Original request, six grouped sections, explicitly unresolved fields and reviewer notes. |
-| M8 | Checklist | Track confirmed work, excluding unresolved suggestions and negative constraints. |
-| M9 | Client questions | Rank blockers and dependencies. Correct wording or copy a single question. |
-| M10 | Editable output | Edit an item, flag it for review, verify, add a task, undo changes or record answers. |
-| M11 | Separate copy | Copy or download the brief, checklist or question set as text. |
-| C1 | Evidence-backed AI | Optional OpenAI adapter and local source checks. Live demo runs deterministic extraction. AI failure and invalid spans were tested without a live key. |
-| C2 | Readiness | Inspect category fractions, weights and gating conditions. |
-| C3 | Scope risk | Each gap has an impact, likelihood, consequence and severity. |
-| C4 | Context | Select one of seven roles and seven independent domains, then change either during review. |
-| C5 | Contradictions | Conflicting dates, fees, exclusive platforms, counts and positive/negative requests stay open. |
-| C6 | Prioritization | Repeated matching fields share evidence. Criticality, risk, dependency and field order determine question order. |
-| C7 | Live updates | Record attributed answers and recompute findings, questions, tasks and readiness together. |
-| C8 | Definition of done | Ask for measurable tests or named sign-off if no usable acceptance check exists. |
-| Additional | Persistence | Explicitly save versions. Search, reopen or delete a project and its history. |
-| Additional | Review-gated advice | Approval unlocks role and domain suggestions kept out of copied scope. |
+| M1 | Request input | One request up to 6,000 characters; suggested redactions are previewed and only used after Apply. Browser test covers input and redaction. |
+| M2 | Requirement extraction | Python rules extract deliverables, functions, dates, budget, owners, constraints and acceptance signals. Synthetic cases and live example tested. |
+| M3 | Classification | Confirmed, Unclear and Missing fields include reasons/origin. Backend and live UI tested. |
+| M4 | Evidence mapping | Exact request spans use Unicode code-point offsets; client answers are separately attributed. Regression and browser tests include emoji before evidence. |
+| M5 | Ambiguity | Rules cover subjective, tentative, comparative and time-related wording such as modern, simple and ASAP. Tested with synthetic and live example. |
+| M6 | Missing decisions | Domain field templates create missing items without fabricated quotes. Tested; templates may still ask broad domain-relevant questions. |
+| M7 | Structured brief | Output retains original request and groups objective, scope, functionality, deadline/budget, responsibilities and acceptance; unresolved fields are labeled to be confirmed. |
+| M8 | Checklist | Only confirmed positive deliverables appear; exclusions and unresolved suggestions are absent. Completion and revalidation are tested. |
+| M9 | Client questions | Questions carry reason, risk, blocker and dependency data and are prioritized. Users can edit and copy them. Exact duplicate wording is contextualized, not combined across requirement identities. |
+| M10 | Editable output | Edits, flags, verification, manual deliverables and attributed answers are recorded separately; edits do not auto-confirm. |
+| M11 | Separate outputs | Brief, checklist and questions have independent copy and text-download actions. |
+| C1 | Evidence-backed AI | Server-side optional OpenAI strict-schema adapter; opt-in required; exact source offsets and local checks; timeout/provider/schema failures safely return to deterministic mode. Mocked tests pass; live AI is disabled on Vercel and no live provider call was made. |
+| C2 | Readiness | Weighted category completeness with the proposal's 15/25/20/15/10/15 weights, normalization, recomputation and approval gate. Backend tests verify scores. |
+| C3 | Scope risks | `Impact × Likelihood`, each 1–3, with severity, consequence and critical blockers. Backend and browser workflow tested. Ratings are design assumptions. |
+| C4 | Context | Seven independent role and seven domain choices. The client/small-business-owner label is standardized and legacy saved label is normalized. Role/domain guidance and analysis are distinct. |
+| C5 | Contradictions | Dates, amounts, exclusive platforms and positive/negative statements are checked; conflicts remain open until an attributed client answer resolves them. Synthetic tests cover conflicting dates and positive/negative requirements. |
+| C6 | Prioritization | Sorts by blocker, risk, dependency and stable order. Identical question wording is made requirement-specific; merging multiple requirement identities is not implemented. |
+| C7 | Live updates | Client answer source is recorded; result, questions, score and checklist recompute; saving creates a version. Browser and API tests cover this. |
+| C8 | Definition of Done | Missing/unmeasurable acceptance decisions stay open with specific template questions; no success threshold is invented. |
 
-## Implementation and changes from Round 1
+### Persistence and gated advice
 
-React, TypeScript, Tailwind CSS, FastAPI, Pydantic, Python rules, SQLAlchemy, Alembic and an optional OpenAI adapter implement the planned architecture. The frontend and API run together on Vercel. This simplifies setup and keeps the app same-origin. In the public demo, persistent saves live in the browser. PostgreSQL is implemented and exercised locally, with SQLite for setup. No managed PostgreSQL instance or paid model credential is required to judge the workflow.
+SQLAlchemy models and Alembic migrations implement SQLite development storage and PostgreSQL-compatible connections. SQL mode includes owner isolation, immutable original request text, version checking, retrieval and cascade deletion. Browser mode uses IndexedDB; the live Vercel `/api/config` returned `browser: true` and `ai: false` when checked 20 December 2026. Therefore live saves are browser-profile data, not hosted PostgreSQL. SQL persistence can be enabled on a persistent host with a valid `DATABASE_URL`; managed PostgreSQL credentials/service were not available to test.
 
-The rule path was promoted to the default for predictable, key-free use. AI suggestions require explicit consent if a server key is configured. The live review flow includes features originally planned for later hardening. We added searchable versions, reviewer notes, original text inspection, an example library, text downloads and manual additions. The proposal's sample percentage is illustrative. Its six weights are applied to the actual active fields.
+The live browser workflow was tested from input through saved revision, reload, earlier version opening, answer, update, approval and deletion. Advice is locked while required questions remain and does not become confirmed scope.
 
-## Evidence and ownership
+## Architecture and changes from Round 1
 
-Testing used synthetic requests. The 18-person scenario in the proposal is excluded from results. No primary user findings, time-saved percentage, extraction F1, or participant-authored commits are claimed. The repository includes automated tests and a reproducible evaluation plan. The planned responsibilities remain AI/backend/data for the team leader and product/frontend/QA for the second member. Confirm individual contributions before filing. Codex assisted with application code, fixtures, verification, documentation and deployment.
+React/TypeScript sends drafts to FastAPI. Pydantic validates input. A deterministic Python extraction engine produces requirement items and evidence; an optional consent-gated OpenAI adapter may add candidate spans, which must pass local exact-text validation. The engine classifies findings, prioritizes questions and computes risk/readiness. The persistence abstraction supports SQLAlchemy/SQLite/PostgreSQL and IndexedDB.
+
+Deterministic analysis is the key-free default. The OpenAI adapter remains optional and was not live-enabled. The public Vercel deployment uses browser IndexedDB for persistence; it does not use hosted PostgreSQL. The database code supports PostgreSQL, but no managed instance was configured or verified. The current local source adds regression coverage for no-key fallback, provider errors, Unicode evidence, negative constraints and the requested role label. Changes are local and have not yet been pushed or redeployed.
+
+The original Round 1 PDF was not found in the repository or public GitHub tree; direct proposal-to-code comparison remains unverified. No user survey or user-testing results are claimed. The illustrative 18-person scenario in earlier project material is not research evidence. Prior repository notes disclose Codex assistance; this completion used GitHub Copilot. The team must confirm all tools and contributions in its final disclosure.
 
 ## Exactly three Round 3 improvements
 
-1. **Cross-message evidence and contradictions.** Import a sequence of separately attributed client messages. Distinguish a superseding decision from a conflict, retain both spans and ask a reviewer which applies. Compare unsupported confirmations against a prompt-only baseline on held-out requests.
-2. **Dependency-aware readiness.** Let reviewers model prerequisites, distinguish launch blockers from optional work and simulate what changes if a decision is deferred. Verify score deltas against hand-calculated cases in every domain.
-3. **Client clarification and sign-off.** Generate a limited, expiring review link for selected questions. Capture client answers, compare versions side by side, and invalidate approval when scope changes. Test permissions, expiry and review completion with consenting users.
+1. **Cross-message evidence and contradictions.** Allow multiple separately attributed client messages. Distinguish a superseding decision from a conflict, preserve both source spans and let the reviewer resolve conflicting information.
+2. **Dependency-aware readiness.** Introduce explicit prerequisites between requirements, distinguish launch blockers from optional work and simulate the impact of postponing decisions.
+3. **Client clarification and sign-off.** Provide a limited, expiring review link for selected questions. Capture client answers, compare versions and invalidate approval when scope changes.
 
-## Leader checklist
+These are future commitments and are not implemented in Round 2.
 
-Verify the three public URLs on an independent device, check the event's current AI-use and submission rules, add required participant details privately and file one entry through the official link. The supplied notice lists 23 December 2026 at 10 AM IST as the close. This project does not submit an entry automatically.
+## Team ownership
+
+- Niharika Mishra — AI / backend / data.
+- Pratyush Tripathi — product / frontend / QA.
+
+The stated division comes from the task context; members must verify actual contributions and personal role descriptions before filing.
+
+## Submission and verification notes
+
+The supplied Google Form says only the team leader submits once, while the official event page says every participant must submit individually. The team should request written organizer clarification before submission. The form also requires the updated PDF to be shared from Drive as “Anyone with the link” Viewer; this repository does not upload documents or submit the form.
+
+See `output/FEATURE_COMPLETION_REPORT.md`, `output/TEST_REPORT.md`, `output/ROUND_2_FORM_ANSWERS.md` and `output/REMAINING_HUMAN_ACTIONS.md` for current evidence and pending actions.

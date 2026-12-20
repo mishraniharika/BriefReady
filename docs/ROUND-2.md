@@ -56,9 +56,3 @@ These are future commitments and are not implemented in Round 2.
 - Pratyush Tripathi — product / frontend / QA.
 
 The stated division comes from the task context; members must verify actual contributions and personal role descriptions before filing.
-
-## Submission and verification notes
-
-The supplied Google Form says only the team leader submits once, while the official event page says every participant must submit individually. The team should request written organizer clarification before submission. The form also requires the updated PDF to be shared from Drive as “Anyone with the link” Viewer; this repository does not upload documents or submit the form.
-
-See `output/FEATURE_COMPLETION_REPORT.md`, `output/TEST_REPORT.md`, `output/ROUND_2_FORM_ANSWERS.md` and `output/REMAINING_HUMAN_ACTIONS.md` for current evidence and pending actions.

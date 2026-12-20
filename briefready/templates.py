@@ -94,7 +94,7 @@ ROLES = {
             "Suggest a baseline, target, measurement owner and review cadence. Validate targets with the sponsor.",
         ),
     ],
-    "Client / business owner": [
+    "Client / small business owner": [
         (
             "Decision checklist",
             "Nominate decision makers. Agree on an approval path, change limits and stop conditions.",
@@ -478,5 +478,5 @@ ROLE_PROMPTS = {
     "Digital marketing agency": "Include channel-specific outputs.",
     "Student team": "What can wait until later?",
     "Project manager": "Which other tasks depend on this?",
-    "Client / business owner": "What can be left for later?",
+    "Client / small business owner": "What can be left for later?",
 }

@@ -46,6 +46,20 @@ def run_tests(p, b):
     p.goto(url)
     click(p, "Analyze request")
     expect(p.get_by_role("alert")).to_contain_text("Paste")
+    unicode = b.new_page(viewport={"width": 1280, "height": 900})
+    unicode.goto(url)
+    unicode.get_by_label("Client request").fill(
+        "🎨 Build a website. No login. No payment gateway."
+    )
+    click(unicode, "Analyze request")
+    expect(unicode.get_by_text("Requirement analysis")).to_be_visible(timeout=25000)
+    unicode.get_by_text("website", exact=True).first.click()
+    assert "".join(unicode.locator("mark").all_text_contents()) == "website"
+    unicode.keyboard.press("Escape")
+    tab(unicode, 2)
+    expect(unicode.get_by_role("checkbox")).to_have_count(1)
+    assert unicode.locator("label.check").all_text_contents() == ["website"]
+    unicode.close()
     p.get_by_label("Client request").fill("Contact me at user@example.org")
     click(p, "Preview & redact")
     expect(p.get_by_label("Redacted preview")).to_have_value("Contact me at [email]")

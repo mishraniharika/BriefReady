@@ -62,6 +62,8 @@ class Draft(BaseModel):
     @field_validator("role", "domain")
     @classmethod
     def context(cls, v, info):
+        if info.field_name == "role" and v == "Client / business owner":
+            v = "Client / small business owner"
         if v not in (ROLES if info.field_name == "role" else DOMAINS):
             raise ValueError("Unknown context")
         return v

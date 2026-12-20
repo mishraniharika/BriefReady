@@ -83,6 +83,8 @@ export const initial: Draft = {
   candidates: [],
   approved: false,
 };
+export const normalizeRole = (role: string) =>
+  role === "Client / business owner" ? "Client / small business owner" : role;
 export const examples = [
   [
     "Online store",

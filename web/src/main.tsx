@@ -48,6 +48,7 @@ import {
   api,
   initial,
   examples,
+  normalizeRole,
   redact,
   byKeys,
   output,
@@ -93,7 +94,7 @@ const sampleConfig: Config = {
     "Digital marketing agency",
     "Student team",
     "Project manager",
-    "Client / business owner",
+    "Client / small business owner",
   ],
   ai: false,
   browser: false,
@@ -371,16 +372,19 @@ function App() {
     next.current();
   }
   async function compute(data: Draft, ai = false) {
+    const compatible = { ...data, role: normalizeRole(data.role) };
     const r = await api<{
       result: Analysis;
       candidates: unknown[];
       message: string;
-    }>("analyze", { draft: data, consent: ai });
+    }>("analyze", { draft: compatible, consent: ai });
     const updated = {
-      ...data,
+      ...compatible,
       candidates: r.candidates,
       approved: r.result.approved,
-      checked: data.checked.filter((k) => r.result.checklist.includes(k)),
+      checked: compatible.checked.filter((k) =>
+        r.result.checklist.includes(k),
+      ),
     };
     D(updated);
     A(r.result);

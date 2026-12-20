@@ -12,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 
 from briefready import storage as store
 from briefready.ai import extract_ai
@@ -86,6 +87,14 @@ async def bad_data(request, exc):
     return JSONResponse(
         {"detail": "Check the request, role, domain and field lengths."},
         status_code=422,
+    )
+
+
+@app.exception_handler(SQLAlchemyError)
+async def storage_failure(request, exc):
+    return JSONResponse(
+        {"detail": "Project storage is temporarily unavailable."},
+        status_code=503,
     )
 
 

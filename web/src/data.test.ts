@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   output,
   initial,
+  normalizeRole,
   redact,
   titleFor,
   type Analysis,
@@ -49,6 +50,10 @@ test("redact secrets", () =>
   expect(redact("password=supersecret")).toBe("[secret]"));
 test("title comes from the stated scope", () =>
   expect(titleFor(d, a)).toBe("Website brief"));
+test("legacy role values normalize to the current selector option", () =>
+  expect(normalizeRole("Client / business owner")).toBe(
+    "Client / small business owner",
+  ));
 test("copy confirmed checklist only", () =>
   expect(output(d, a, "Checklist")).toBe("[x] website"));
 test("copy ranked questions alone", () =>

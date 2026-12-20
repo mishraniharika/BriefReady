@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from api.index import app
 from briefready import storage as st
@@ -170,10 +171,79 @@ def test_ai_retry_and_fallback(monkeypatch):
     ) as call:
         assert not extract_ai(draft())[0] and call.call_count == 2
     with patch("briefready.ai.httpx.post") as call:
+        call.return_value.raise_for_status.side_effect = httpx.HTTPStatusError(
+            "provider error",
+            request=httpx.Request("POST", "https://api.openai.com/v1/chat/completions"),
+            response=httpx.Response(503),
+        )
+        assert not extract_ai(draft())[0] and call.call_count == 2
+    with patch("briefready.ai.httpx.post") as call:
         call.return_value.json.return_value = {
             "choices": [{"message": {"content": "bad"}}]
         }
         assert not extract_ai(draft())[0] and call.call_count == 2
+
+
+def test_analysis_without_ai_key_uses_local_rules(client, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    d = draft()
+    with patch("briefready.ai.httpx.post") as call:
+        response = client.post(
+            "/api/analyze",
+            json={"draft": d.model_dump(), "consent": True},
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["message"] == "AI is unavailable. Used local rules."
+    assert body["candidates"] == []
+    assert body["result"] == analyze(d)
+    call.assert_not_called()
+
+
+def test_malformed_request_returns_safe_validation_error(client):
+    response = client.post("/api/analyze", json={"draft": {}})
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "Check the request, role, domain and field lengths."
+    }
+
+
+def test_database_failure_returns_safe_service_error(client, monkeypatch):
+    def fail(_):
+        raise OperationalError(
+            "SELECT 1",
+            {},
+            Exception("private database connection detail"),
+        )
+
+    monkeypatch.setattr(st, "listing", fail)
+    with TestClient(
+        app,
+        headers={"x-brief-session": "a" * 64},
+        raise_server_exceptions=False,
+    ) as failing:
+        response = failing.get("/api/projects")
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Project storage is temporarily unavailable."
+    }
+    assert "private database connection detail" not in response.text
+
+
+def test_unicode_evidence_offsets_and_negative_constraints():
+    d = draft(
+        "🎨 Build a website. No login. No payment gateway.",
+        domain="Technology",
+    )
+    result = analyze(d)
+    for item in result["items"]:
+        for evidence in item["evidence"]:
+            if evidence["source"] == "request":
+                assert d.text[evidence["start"] : evidence["end"]] == evidence["quote"]
+    assert [bykey(result, key)["value"] for key in result["checklist"]] == ["website"]
+    assert not any(
+        key in result["checklist"] for key in ("item_login", "item_payment", "gateway")
+    )
 
 
 def test_limits():
@@ -182,6 +252,16 @@ def test_limits():
             draft(t)
     assert analyze(draft("x" * 6000))["score"] == 0
     assert len(DOMAINS) == len(ROLES) == 7
+
+
+def test_role_label_and_legacy_saved_role():
+    assert list(ROLES)[-1] == "Client / small business owner"
+    legacy = Draft(
+        text="Build a project",
+        domain="Technology",
+        role="Client / business owner",
+    )
+    assert legacy.role == "Client / small business owner"
 
 
 @pytest.fixture

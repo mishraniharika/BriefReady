@@ -1,6 +1,7 @@
 .env*
 !.env.example
 .venv/
+.venv312/
 **/__pycache__/
 *.pyc
 *.db*

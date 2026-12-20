@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import hashlib
+from typing import Optional
 import os
 import re
 import threading
@@ -149,7 +152,7 @@ def create(body: Snapshot, user=Depends(owner)):
 
 
 @app.get("/api/projects/{pid}")
-def read(pid: str, version: int | None = None, user=Depends(owner)):
+def read(pid: str, version: Optional[int] = None, user=Depends(owner)):
     return store.load(user, pid, version)
 
 
@@ -176,7 +179,7 @@ class Modification(BaseModel):
 
 @app.patch("/api/projects/{pid}/requirements/{key}")
 @app.post("/api/projects/{pid}/answers")
-def change(pid: str, body: Modification, key: str | None = None, user=Depends(owner)):
+def change(pid: str, body: Modification, key: Optional[str] = None, user=Depends(owner)):
     d = Draft.model_validate(store.load(user, pid)["draft"])
     if (
         key

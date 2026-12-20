@@ -336,3 +336,111 @@ def test_manual_item():
     assert "manual_1" in analyze(d)["checklist"]
     d.changes.append(change("manual_1", "", "reset"))
     assert not any(h["key"] == "manual_1" for h in analyze(d)["items"])
+
+
+def test_m2_retention_not_deadline_and_c5_retention_conflict():
+    r = analyze(draft("Build a website. Retain records for 30 days and delete them after 7 days."))
+    assert bykey(r, "deadline")["status"] == "Missing"
+    conflict = bykey(r, "retention_conflict")
+    assert conflict["conflict"] and conflict["status"] == "Unclear"
+    assert len(conflict["evidence"]) == 2
+
+
+def test_c5_offline_online_conflict():
+    r = analyze(draft("Build an app that works offline, but only while connected to the cloud."))
+    conflict = bykey(r, "offline_online_conflict")
+    assert conflict["conflict"] and conflict["status"] == "Unclear"
+    assert len(conflict["evidence"]) == 2
+
+
+def test_m5_subjective_and_proper_name():
+    r1 = analyze(draft("Build a website with a delightful, cutting-edge, effortless experience."))
+    unclear_vals = " ".join(h["value"].lower() for h in r1["items"] if h["status"] == "Unclear")
+    assert "delightful" in unclear_vals
+    assert "cutting-edge" in unclear_vals
+    assert "effortless" in unclear_vals
+
+    r2 = analyze(draft("The project is named Modern. Build a website."))
+    assert not any(h["value"].lower() == "modern" and h["status"] == "Unclear" for h in r2["items"])
+
+
+def test_c2_high_score_with_unresolved_blocker():
+    d = draft(
+        "Goal is to sell clothing online. Build an e-commerce website with product catalogue, shopping cart, and payment. "
+        "Pages: Home, Shop, Cart, Checkout. Budget is $5000. Client will provide product photos. "
+        "Accepted when all pages load under 2 seconds and UAT passes."
+    )
+    r = analyze(d)
+    assert r["score"] >= 80
+    assert r["blockers"] >= 1
+    assert not r["ready"]
+
+
+def test_c1_ai_mocked_success_and_validation(monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    req = "Build a website with dark mode and loyalty program."
+    ok_resp = Mock()
+    ok_resp.json.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "candidates": [
+                                {
+                                    "category": "features",
+                                    "status": "Confirmed",
+                                    "source_id": "request",
+                                    "quote": "loyalty program",
+                                    "start": req.index("loyalty program"),
+                                    "end": req.index("loyalty program") + len("loyalty program"),
+                                    "rationale": "Explicitly requested",
+                                }
+                            ]
+                        }
+                    )
+                }
+            }
+        ]
+    }
+    with patch("briefready.ai.httpx.post", return_value=ok_resp):
+        cands, msg = extract_ai(draft(req))
+        assert len(cands) == 1 and "OpenAI" in msg
+
+    # Timeout and provider error fallback
+    with patch("briefready.ai.httpx.post", side_effect=httpx.TimeoutException("timeout")):
+        cands, _ = extract_ai(draft(req))
+        assert cands == []
+    with patch("briefready.ai.httpx.post", side_effect=httpx.HTTPStatusError("500", request=Mock(), response=Mock())):
+        cands, _ = extract_ai(draft(req))
+        assert cands == []
+
+    # Invalid source_id, bad span, and negation are rejected by local validation
+    from briefready.engine import Candidate
+
+    d = draft("Build a website without a loyalty program.")
+    d.candidates = [
+        Candidate(
+            category="features",
+            status="Confirmed",
+            source_id="request",
+            quote="wrong quote",
+            start=24,
+            end=35,
+            rationale="Mismatched span",
+        ),
+        Candidate(
+            category="features",
+            status="Confirmed",
+            source_id="request",
+            quote="loyalty program",
+            start=26,
+            end=41,
+            rationale="Negated in request",
+        ),
+    ]
+    r = analyze(d)
+    assert "ai_24" not in r["checklist"]
+    assert "ai_26" not in r["checklist"]

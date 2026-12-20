@@ -99,11 +99,11 @@ PRODUCTS = {
 }
 VAGUE = {
     "style": (
-        r"modern|fresh|professional(?: looking)?|attractive|beautiful|sleek|elegant|premium|stunning|cool|appealing|clean|nice|stylish|aesthetic|eye[- ]catching|minimalist|high[- ]quality|visually appealing|engaging|unique|creative|classy|fancy",
+        r"modern|fresh|professional(?: looking)?|attractive|beautiful|sleek|elegant|premium|stunning|cool|appealing|clean|nice|stylish|aesthetic|eye[- ]catching|minimalist|high[- ]quality|visually appealing|engaging|unique|creative|classy|fancy|delightful|cutting[- ]?edge",
         "Which visual references or concrete qualities define “{}”?",
     ),
     "simplicity": (
-        r"simple|easy(?: to use)?|intuitive|user[- ]friendly|seamless|smooth|basic|straightforward",
+        r"simple|easy(?: to use)?|intuitive|user[- ]friendly|seamless|smooth|basic|straightforward|effortless",
         "What should feel “{}”, and how will users complete the main task?",
     ),
     "speed": (
@@ -550,7 +550,7 @@ def extract(draft):
                 continue
             for m in re.finditer(p, line, re.IGNORECASE):
                 if cat == "deadline" and has(
-                    r"\b(reporting period|data from|start date|starting|kickoff|begins?|support for|trial|warranty|per week|revision cycle)\b",
+                    r"\b(reporting period|reporting|data from|start date|starting|kickoff|begins?|support for|support period|maintenance|trial|warranty|per week|revision cycle|retain(?:ing|ed)?|retention|keep|archive|delete(?:d)?\s+after|purge\s+after|expir(?:e|es|ing)\s+after|logs?\s+for|audit\s+for)\b",
                     line[: m.start()],
                 ):
                     continue
@@ -565,7 +565,8 @@ def extract(draft):
                     continue
                 a, b, neg, doubt = context(m)
                 if cat == "deadline" and has(
-                    r"\b(revisions?|trial|support|warranty)\b", line[m.end() :]
+                    r"\b(revisions?|trial|support|support period|warranty|retention|maintenance|reporting)\b",
+                    line[m.end() :],
                 ):
                     continue
                 if (
@@ -608,6 +609,19 @@ def extract(draft):
                 )
         for name, (p, ask) in VAGUE.items():
             for m in re.finditer(phrase(p), line, re.IGNORECASE):
+                before_vague = line[: m.start()]
+                if re.search(
+                    r"\b(?:named|called|titled|branded(?:\s+as)?|project\s+is|company\s+is|brand\s+is|name\s+is)\s+[\"“']?$",
+                    before_vague,
+                    re.IGNORECASE,
+                ):
+                    continue
+                if re.search(
+                    r"\b(?:not|no|never|without|unlike|instead of|formerly|previously|used to be)\s+(?:a |an |the )?$",
+                    before_vague,
+                    re.IGNORECASE,
+                ):
+                    continue
                 cat = {
                     "time": "deadline",
                     "cost": "budget",
@@ -688,8 +702,52 @@ def extract(draft):
             if after:
                 e["end"] += after.end()
             h["value"] = e["quote"] = text[e["start"] : e["end"]]
+    # Detect retention/deletion duration conflicts without misclassifying them as delivery deadlines.
+    retain_m = re.search(
+        r"\b(?:retain|keep|store|archive)\b[^.;!?\n]{0,40}?\b(\d+)\s+(days?|weeks?|months?|years?)\b",
+        text,
+        re.IGNORECASE,
+    )
+    delete_m = re.search(
+        r"\b(?:delete|purge|remove|expire)\b[^.;!?\n]{0,40}?\b(?:after\s+)?(\d+)\s+(days?|weeks?|months?|years?)\b",
+        text,
+        re.IGNORECASE,
+    )
+    if retain_m and delete_m:
+        unit_days = {"day": 1, "week": 7, "month": 30, "year": 365}
+        r_days = int(retain_m.group(1)) * unit_days[retain_m.group(2).rstrip("s").lower()]
+        d_days = int(delete_m.group(1)) * unit_days[delete_m.group(2).rstrip("s").lower()]
+        if d_days < r_days:
+            add("retention_conflict", "details", retain_m.start(), retain_m.end(), doubt=True, label="Retention policy")
+            add("retention_conflict", "details", delete_m.start(), delete_m.end(), doubt=True, label="Retention policy")
+            if "retention_conflict" in hits:
+                hits["retention_conflict"].update(
+                    conflict=True,
+                    status="Unclear",
+                    reason="Conflicting retention and deletion periods cannot both be satisfied.",
+                    ask=f"Which retention rule should govern: “{retain_m.group(0)}” or “{delete_m.group(0)}”?",
+                )
+    # Detect incompatible offline vs online-only constraints.
+    offline_m = re.search(r"\b(?:works?\s+offline|offline\s+(?:mode|support))\b", text, re.IGNORECASE)
+    online_only_m = re.search(
+        r"\bonly\s+(?:while|when)\s+(?:connected|online)\b|\brequires?\s+(?:an?\s+)?(?:internet|cloud|online)\s+connection\b",
+        text,
+        re.IGNORECASE,
+    )
+    if offline_m and online_only_m:
+        add("offline_online_conflict", "details", offline_m.start(), offline_m.end(), doubt=True, label="Connectivity constraint")
+        add("offline_online_conflict", "details", online_only_m.start(), online_only_m.end(), doubt=True, label="Connectivity constraint")
+        if "offline_online_conflict" in hits:
+            hits["offline_online_conflict"].update(
+                conflict=True,
+                status="Unclear",
+                reason="Offline support conflicts with a requirement that only works while connected.",
+                ask=f"How should offline support work alongside “{online_only_m.group(0)}”?",
+            )
     # AI must point to a source phrase and pass local semantic checks.
     for c in draft.candidates:
+        if c.source_id != "request":
+            continue
         if not exact(text, c.start, c.end, c.quote) or not any(
             a <= c.start < c.end <= b for a, b in clean
         ):

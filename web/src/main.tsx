@@ -1699,8 +1699,9 @@ function App() {
               </p>
               <p>
                 Risk = impact × likelihood, each rated 1–3. Scores 1–2 are low,
-                3–4 medium and 6–9 high. Blockers override the score.
-                Dependencies break ties. These are planning heuristics.
+                3–4 medium and 6–9 high. Critical blockers prevent approval even when
+                the completeness score is high. Dependencies break ties. These are
+                planning heuristics.
               </p>
             </>
           )}

@@ -1,0 +1,25 @@
+name: Review workflow
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+      - run: cd web && npm ci && npm test && npm run build
+      - run: python -m playwright install --with-deps chromium
+      - run: |
+          alembic upgrade head
+          uvicorn api.index:app --port 8100 --no-access-log &
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8100/api/config
+          python tests/browser.py
+          python tests/accessibility.py

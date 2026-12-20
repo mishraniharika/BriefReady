@@ -74,28 +74,6 @@ Important runtime flow:
 | Browser testing | Playwright + axe-core | `tests/browser.py`, `tests/accessibility.py` |
 | Deployment | Docker, Vercel, GitHub Actions | `Dockerfile`, `vercel.json`, `.github/workflows/test.yml` |
 
-### Installed but unused dependencies
-
-- No evidence was found that Tailwind utility packages beyond Vite integration are used outside normal CSS.
-- Playwright is installed in the Python environment and in frontend dev dependencies, but Playwright execution is not verifiable in the current environment.
-- No Supabase, MongoDB, ORM libraries other than SQLAlchemy, or AI SDK is declared.
-
-### Planned technologies not found
-
-- No Gemini/Anthropic integration.
-- No Supabase client/server integration.
-- No Redis/shared rate limiter.
-- No authentication provider or account system.
-- No dedicated queue, worker, or background job system.
-- No separate search database or vector store.
-
-### Technologies that could not be verified
-
-- The availability of PostgreSQL in deployment.
-- The actual Vercel serverless function runtime.
-- External provider reachability and credentials.
-- Production database migration/backup behavior.
-
 ## 4. Feature-by-Feature Audit
 
 The status counts in the final section use every row in this table exactly once. A row can cover multiple closely related subfeatures.

@@ -4,7 +4,7 @@
 
 **Event:** CodeWarriors India 2026 on the official event page. Confirm the event option in the team's Round 1 registration; the Round 2 form also offers CodeUnited India 2026.
 
-[Open the working application](https://briefready-claudes-plan.vercel.app/) · [Public source repository](https://github.com/mishraniharika/BriefReady)
+[Open the working application](https://briefreadyclaudesplan.vercel.app/) · [Public source repository](https://github.com/mishraniharika/BriefReady)
 
 BriefReady turns one client request into a reviewable project brief. It identifies stated requirements, uncertainty and missing decisions; links extracted items to exact source text; prioritizes questions by risk; and produces a confirmed-deliverables checklist and readiness score. Reviewers can edit and verify requirements, record attributed client answers, save versions and approve a resolved brief to unlock role/domain guidance.
 

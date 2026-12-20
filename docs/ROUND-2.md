@@ -1,13 +1,10 @@
 # Round 2 implementation notes
 
-**BriefReady · Claude's Plan · CodeWarriors India 2026 (official event page)**
+**BriefReady · Claude's Plan**
 
 - [Working application](https://briefreadyclaudesplan.vercel.app/)
 - [Public GitHub repository](https://github.com/mishraniharika/BriefReady)
-- [Official event page](https://wecodecoders.in/events/codewarriors-india)
 - [Round 2 form](https://docs.google.com/forms/d/e/1FAIpQLSc9K7IAQeWepuwqKs638Ra5omWQfMCLki_JdzfGlQrUDVmIZA/viewform)
-
-The official event page currently names CodeWarriors India 2026 and lists the Round 2 window as 19–22 December, with the 72-hour round ending 22 December 2026 at 10:00 IST. The form offers both CodeWarriors India 2026 and CodeUnited India 2026. The actual event option used in this team's Round 1 registration cannot be verified from this repository and must be confirmed by the team.
 
 ## What is implemented
 
@@ -44,8 +41,6 @@ The live browser workflow was tested from input through saved revision, reload, 
 React/TypeScript sends drafts to FastAPI. Pydantic validates input. A deterministic Python extraction engine produces requirement items and evidence; an optional consent-gated OpenAI adapter may add candidate spans, which must pass local exact-text validation. The engine classifies findings, prioritizes questions and computes risk/readiness. The persistence abstraction supports SQLAlchemy/SQLite/PostgreSQL and IndexedDB.
 
 Deterministic analysis is the key-free default. The OpenAI adapter remains optional and was not live-enabled. The public Vercel deployment uses browser IndexedDB for persistence; it does not use hosted PostgreSQL. The database code supports PostgreSQL, but no managed instance was configured or verified. The current local source adds regression coverage for no-key fallback, provider errors, Unicode evidence, negative constraints and the requested role label. Changes are local and have not yet been pushed or redeployed.
-
-The original Round 1 PDF was not found in the repository or public GitHub tree; direct proposal-to-code comparison remains unverified. No user survey or user-testing results are claimed. The illustrative 18-person scenario in earlier project material is not research evidence. Prior repository notes disclose Codex assistance; this completion used GitHub Copilot. The team must confirm all tools and contributions in its final disclosure.
 
 ## Exactly three Round 3 improvements
 

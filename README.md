@@ -83,7 +83,7 @@ The test fixtures are synthetic. They do not establish extraction accuracy on re
 
 ## Deployment
 
-The current public deployment is https://briefready-claudes-plan.vercel.app/. `vercel.json` configures the Vite build and routes `/api/*` to `api/index.py`. Vercel mode uses IndexedDB for saved projects. The repository also includes a Dockerfile for a Python-capable host; configure a durable external PostgreSQL URL and apply Alembic migrations there. No deployment credentials are stored in the repository. This local work has not been pushed or redeployed.
+The current public deployment is https://briefreadyclaudesplan.vercel.app/. `vercel.json` configures the Vite build and routes `/api/*` to `api/index.py`. Vercel mode uses IndexedDB for saved projects. The repository also includes a Dockerfile for a Python-capable host; configure a durable external PostgreSQL URL and apply Alembic migrations there. No deployment credentials are stored in the repository. This local work has not been pushed or redeployed.
 
 ## Known limitations
 

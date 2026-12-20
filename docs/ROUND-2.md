@@ -2,7 +2,7 @@
 
 **BriefReady · Claude's Plan · CodeWarriors India 2026 (official event page)**
 
-- [Working application](https://briefready-claudes-plan.vercel.app/)
+- [Working application](https://briefreadyclaudesplan.vercel.app/)
 - [Public GitHub repository](https://github.com/mishraniharika/BriefReady)
 - [Official event page](https://wecodecoders.in/events/codewarriors-india)
 - [Round 2 form](https://docs.google.com/forms/d/e/1FAIpQLSc9K7IAQeWepuwqKs638Ra5omWQfMCLki_JdzfGlQrUDVmIZA/viewform)

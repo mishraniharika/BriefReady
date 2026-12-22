@@ -2,7 +2,7 @@
 
 These are only actions requiring team credentials, registration details, external account access, authorization or organizer clarification. None is marked complete unless independently verified.
 
-1. **Confirm registration details.** Verify the exact event name selected in the Round 1 entry, exact team name and roster. The official page and form may present conflicting event-name options.
+1. **Confirm registration details.** Verify the exact event name selected in the Round 1 entry, exact team name and roster. The official page says CodeWarriors India 2026; the form offers both CodeWarriors India 2026 and CodeUnited India 2026.
 2. **Ask organizers to resolve the submission conflict.** The Google Form says only the team leader submits once; the official event page says every participant must submit individually. Ask `support@wecodecoders.in` for written clarification. Do not submit until the required process is clear.
 3. **Verify team member details privately.** Confirm the leader email used in Round 1 and complete roster. Each member must provide their own role/contribution wording if required; do not infer or fabricate it.
 4. **Review and publish the local source changes.** The GitHub remote is verified public, but changes in this working tree have not been committed or pushed. A team member with repository authority must review the diff, publish it, and verify the resulting public commit.

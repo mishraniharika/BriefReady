@@ -99,7 +99,6 @@ briefready/          Analysis engine, templates, AI adapter, SQL storage
 migrations/          Alembic migrations
 web/src/             React application and browser persistence
 tests/               Engine/API, browser and accessibility checks
-docs/                Engineering and Round 2 notes
 output/              Generated audit, QA and submission deliverables
 ```
 

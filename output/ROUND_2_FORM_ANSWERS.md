@@ -4,9 +4,9 @@ Prepared 2026-12-20. Replace bracketed placeholders only after the team verifies
 
 ## 1. Hackathon name
 
-**Draft answer:** `CodeWarriors India 2026` — this is the name on the official event page.
+**Draft answer:** Confirm the exact hackathon name from the official event page.
 
-**Human verification required:** The form offers both `CodeUnited India 2026` and `CodeWarriors India 2026`. Confirm which option was used in the team's Round 1 registration before selecting one.
+**Human verification required:** The form and official event page may present conflicting name options. Confirm which option was used in the team's Round 1 registration before selecting one.
 
 ## 2. Team name
 

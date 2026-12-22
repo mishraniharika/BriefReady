@@ -77,8 +77,6 @@ python tests/browser.py
 python tests/accessibility.py
 ```
 
-The test fixtures are synthetic. They do not establish extraction accuracy on real client data. The browser script exercises intake, redaction, evidence, edits, answers, readiness, save/reload/version/delete, approval and responsive widths. The axe script checks intake and five review tabs.
-
 ## Deployment
 
 The current public deployment is https://briefreadyclaudesplan.vercel.app/. `vercel.json` configures the Vite build and routes `/api/*` to `api/index.py`. Vercel mode uses IndexedDB for saved projects. The repository also includes a Dockerfile for a Python-capable host; configure a durable external PostgreSQL URL and apply Alembic migrations there. No deployment credentials are stored in the repository. This local work has not been pushed or redeployed.

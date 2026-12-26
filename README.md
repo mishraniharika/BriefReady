@@ -10,9 +10,10 @@ The public Vercel instance was checked on 2026-12-20. Its `/api/config` reported
 
 ## Features
 
-- Paste one request up to 6,000 characters; preview suggested redactions and apply only after confirmation.
-- Analyze deterministically with local Python rules; classify requirements as Confirmed, Unclear or Missing.
-- Inspect exact Unicode character spans and attributed client-answer evidence.
+- Paste one request up to 6,000 characters or add multiple attributed follow-up messages and plain-text `.txt`/`.md` uploads; preview suggested redactions and apply only after confirmation.
+- Analyze deterministically with local Python rules; classify requirements as Confirmed, Unclear or Missing, and track requirement changes (`supersedes`, `contradiction`, `unclear_revision`, `new`) across messages with reviewer conflict resolution.
+- Inspect exact Unicode character spans, attributed client-answer evidence, and requirement dependencies (`critical_blockers`, `deferrable_items`) with non-mutating what-if scope simulations.
+- Create time-limited, single-use client clarification links (`POST /api/projects/{pid}/links`, `GET/POST /api/clarify/{token}`) using SHA-256 hashed tokens, compare brief versions, and record versioned approvals (automatically invalidated on subsequent edits).
 - Identify vague, tentative, conflicting, negative and missing requirements.
 - Generate risk-prioritized clarification questions and a confirmed-only checklist.
 - Edit and verify extracted requirements without converting an unverified edit into a client commitment.

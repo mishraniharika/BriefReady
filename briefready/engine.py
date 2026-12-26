@@ -41,12 +41,55 @@ class Candidate(BaseModel):
     rationale: str = Field(max_length=300)
 
 
+class Message(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    author: str = Field(default="Client", min_length=1, max_length=100)
+    source_type: Literal["initial", "followup", "upload", "client_link"] = "followup"
+    timestamp: int = Field(default=0, ge=0)
+    order: int = Field(default=0, ge=0)
+    body: str = Field(min_length=1, max_length=6000)
+
+    @field_validator("author")
+    @classmethod
+    def clean_author(cls, v):
+        v = v.strip()
+        if not v:
+            raise ValueError("Author is required.")
+        return v
+
+    @field_validator("body")
+    @classmethod
+    def readable_body(cls, v):
+        if not v.strip() or "\x00" in v:
+            raise ValueError("Message body cannot be empty.")
+        return v
+
+
+class ConflictResolution(BaseModel):
+    key: str = Field(pattern=r"^[a-z0-9_]{1,80}$")
+    current_value: str = Field(min_length=1, max_length=1200)
+    current_source_id: str = Field(min_length=1, max_length=64)
+    status: Literal["superseded", "resolved", "unresolved"] = "superseded"
+    reason: str = Field(default="", max_length=500)
+    resolved_by: str = Field(default="Reviewer", max_length=100)
+    resolved_at: int = Field(default=0, ge=0)
+
+
+class SimulationAction(BaseModel):
+    kind: Literal["postpone", "scope_change", "resolve_blocker"]
+    key: str = Field(pattern=r"^[a-z0-9_]{1,80}$")
+    value: str = Field(default="", max_length=1200)
+
+
 class Draft(BaseModel):
     text: str = Field(min_length=1, max_length=6000)
     role: str
     domain: str
     title: str = Field(default="", max_length=100)
+    messages: list[Message] = Field(default_factory=list, max_length=50)
     changes: list[Change] = Field(default_factory=list, max_length=240)
+    resolutions: list[ConflictResolution] = Field(default_factory=list, max_length=80)
+    deferred_keys: list[str] = Field(default_factory=list, max_length=80)
     checked: list[str] = Field(default_factory=list, max_length=160)
     candidates: list[Candidate] = Field(default_factory=list, max_length=25)
     approved: bool = False
@@ -792,8 +835,133 @@ def extract(draft):
     return hits
 
 
+SUPERSESSION_RE = re.compile(
+    r"\b(?:actually|instead|correction|update|updated|revised|changed to|new budget|new deadline|replace|no longer|scratch that|disregard)\b",
+    re.I,
+)
+
+DEPENDENCY_RULES = [
+    ("gateway", "item_payment", "Payment processing requires a confirmed payment gateway.", True),
+    ("item_payment", "item_checkout", "Checkout deliverable depends on confirmed payment requirements.", True),
+    ("item_cart", "item_checkout", "Checkout flow depends on shopping cart scope.", True),
+    ("item_login", "item_admin", "Admin panel access depends on authentication/login decisions.", True),
+    ("budget", "scope", "Overall project scope is constrained by the confirmed budget.", True),
+    ("deadline", "scope", "Delivery scope depends on the target launch deadline.", True),
+    ("owner", "design", "Design deliverables require an identified approval owner.", False),
+    ("owner", "accept", "Acceptance criteria require an identified sign-off owner.", False),
+    ("details", "scope", "Core scope depends on confirmed feature/content details.", False),
+]
+
+
+def effective_messages(d: Draft) -> list[Message]:
+    if d.messages:
+        return sorted(d.messages, key=lambda m: (m.order, m.timestamp))
+    return [
+        Message(
+            id="request",
+            author="Client",
+            source_type="initial",
+            timestamp=0,
+            order=0,
+            body=d.text,
+        )
+    ]
+
+
+def extract_conversation(d: Draft):
+    msgs = effective_messages(d)
+    if len(msgs) == 1 and msgs[0].id == "request":
+        hits = extract(d)
+        for h in hits.values():
+            h.setdefault("history", [])
+            if h["evidence"]:
+                h["history"].append(
+                    {
+                        "message_id": "request",
+                        "author": msgs[0].author,
+                        "order": 0,
+                        "value": h["value"],
+                        "status": h["status"],
+                        "relation": "initial",
+                        "evidence": list(h["evidence"]),
+                    }
+                )
+        return hits
+
+    combined: dict = {}
+    for idx, m in enumerate(msgs):
+        sub_draft = Draft(
+            text=m.body,
+            role=d.role,
+            domain=d.domain,
+            title=d.title,
+            candidates=d.candidates if idx == 0 else [],
+        )
+        m_hits = extract(sub_draft)
+        has_supersede_cue = bool(SUPERSESSION_RE.search(m.body))
+        for k, h in m_hits.items():
+            for ev in h.get("evidence", []):
+                ev["source"] = m.id
+                ev["source_label"] = m.author
+                ev["message_order"] = m.order
+            if k not in combined:
+                relation = "initial" if idx == 0 else "new"
+                h["history"] = [
+                    {
+                        "message_id": m.id,
+                        "author": m.author,
+                        "order": m.order,
+                        "value": h["value"],
+                        "status": h["status"],
+                        "relation": relation,
+                        "evidence": list(h.get("evidence", [])),
+                    }
+                ]
+                combined[k] = h
+            else:
+                prev = combined[k]
+                prev_val = (prev.get("value") or "").strip().lower()
+                new_val = (h.get("value") or "").strip().lower()
+                if prev_val == new_val:
+                    prev["evidence"].extend(h.get("evidence", []))
+                    continue
+                if has_supersede_cue:
+                    relation = "supersedes"
+                elif h.get("negative") != prev.get("negative") or prev.get("status") == "Confirmed":
+                    relation = "contradiction"
+                else:
+                    relation = "unclear_revision"
+                prev["evidence"].extend(h.get("evidence", []))
+                prev["history"].append(
+                    {
+                        "message_id": m.id,
+                        "author": m.author,
+                        "order": m.order,
+                        "value": h["value"],
+                        "status": h["status"],
+                        "relation": relation,
+                        "evidence": list(h.get("evidence", [])),
+                    }
+                )
+                prev["conflict"] = True
+                prev["status"] = "Unclear"
+                if relation == "supersedes":
+                    prev["reason"] = (
+                        f"Later message from {m.author} appears to supersede earlier decision ({prev['value']} -> {h['value']}). Confirm resolution."
+                    )
+                elif relation == "contradiction":
+                    prev["reason"] = (
+                        f"Unresolved contradiction across messages: '{prev['value']}' vs '{h['value']}'."
+                    )
+                else:
+                    prev["reason"] = (
+                        f"Revised decision from {m.author} ('{h['value']}'), relationship to '{prev['value']}' is unclear."
+                    )
+    return combined
+
+
 def analyze(d: Draft):
-    hits = extract(d)
+    hits = extract_conversation(d)
     fields = BASE + DOMAINS[d.domain][0].split()
     if any(
         k in hits and not hits[k]["negative"] for k in ("item_payment", "item_checkout")
@@ -1029,10 +1197,58 @@ def analyze(d: Draft):
         * sum(g["weight"] * g["done"] / g["total"] for g in groups)
         / sum(g["weight"] for g in groups)
     )
+    res_map = {r.key: r for r in d.resolutions}
+    deferred_set = set(d.deferred_keys)
+    for k, h in hits.items():
+        h.setdefault("history", [])
+        h["deferred"] = k in deferred_set
+        h["deferrable"] = not h.get("blocker", False) or k not in ("scope", "budget", "deadline")
+        if k in res_map and res_map[k].status in ("superseded", "resolved"):
+            res = res_map[k]
+            h["value"] = res.current_value
+            h["conflict"] = False
+            h["status"] = "Confirmed"
+            h["resolution"] = res.model_dump()
+            h["reason"] = res.reason or f"Resolved as {res.status} by {res.resolved_by}."
+
+    dependencies = []
+    depends_on_map: dict[str, list[str]] = {k: [] for k in hits}
+    blocks_map: dict[str, list[str]] = {k: [] for k in hits}
+    for from_k, to_k, basis, critical in DEPENDENCY_RULES:
+        if from_k in hits and to_k in hits and from_k != to_k:
+            dependencies.append(
+                {
+                    "from_key": from_k,
+                    "to_key": to_k,
+                    "basis": basis,
+                    "kind": "blocks" if critical else "informs",
+                    "critical": critical,
+                }
+            )
+            depends_on_map[to_k].append(from_k)
+            blocks_map[from_k].append(to_k)
+
+    for k, h in hits.items():
+        h["depends_on"] = depends_on_map[k]
+        h["blocks"] = blocks_map[k]
+        h["downstream_affected"] = (
+            blocks_map[k] if h["status"] != "Confirmed" and not h["deferred"] else []
+        )
+
+    questions = [
+        h for h in questions if h["status"] != "Confirmed" and not h["deferred"]
+    ]
+    critical_blockers = [
+        h["key"] for h in questions if h.get("blocker", False)
+    ]
+    deferrable_items = [
+        h["key"] for h in hits.values() if h.get("deferrable", False) and h["status"] != "Confirmed"
+    ]
+
     checklist = [
         h["key"]
         for h in hits.values()
-        if h["status"] == "Confirmed" and h["deliver"] and not h["negative"]
+        if h["status"] == "Confirmed" and h["deliver"] and not h["negative"] and not h["deferred"]
     ]
     ready = not questions and bool(checklist)
     approved = ready and d.approved
@@ -1062,8 +1278,57 @@ def analyze(d: Draft):
         if score < 80
         else "Well defined",
         blockers=sum(h["blocker"] for h in questions),
+        critical_blockers=critical_blockers,
+        deferrable_items=deferrable_items,
+        dependencies=dependencies,
         ready=ready,
         approved=approved,
         advice=advice,
         version=VERSION,
     )
+
+
+def simulate(d: Draft, actions: list[SimulationAction]) -> dict:
+    """Run a temporary, non-mutating what-if simulation on a Draft."""
+    baseline = analyze(d)
+    sim_data = d.model_dump()
+    deferred = set(sim_data.get("deferred_keys", []))
+    changes = list(sim_data.get("changes", []))
+    for act in actions:
+        if act.kind == "postpone":
+            deferred.add(act.key)
+        elif act.kind == "scope_change":
+            changes.append(
+                {
+                    "key": act.key,
+                    "kind": "edit",
+                    "text": act.value or "Scope adjusted in simulation",
+                    "source": "Simulation",
+                }
+            )
+        elif act.kind == "resolve_blocker":
+            changes.append(
+                {
+                    "key": act.key,
+                    "kind": "client",
+                    "text": act.value or "Confirmed in simulation",
+                    "source": "Simulation",
+                }
+            )
+    sim_data["deferred_keys"] = list(deferred)
+    sim_data["changes"] = changes
+    sim_draft = Draft.model_validate(sim_data)
+    sim_result = analyze(sim_draft)
+    newly_unblocked = [
+        k for k in baseline["questions"] if k not in sim_result["questions"]
+    ]
+    return {
+        "temporary": True,
+        "baseline_score": baseline["score"],
+        "simulated_score": sim_result["score"],
+        "score_delta": sim_result["score"] - baseline["score"],
+        "baseline_blockers": baseline["blockers"],
+        "simulated_blockers": sim_result["blockers"],
+        "newly_unblocked": newly_unblocked,
+        "simulated_result": sim_result,
+    }

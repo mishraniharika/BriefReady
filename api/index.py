@@ -19,7 +19,15 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from briefready import storage as store
 from briefready.ai import extract_ai
-from briefready.engine import DOMAINS, ROLES, Change, Draft, analyze
+from briefready.engine import (
+    DOMAINS,
+    ROLES,
+    Change,
+    Draft,
+    SimulationAction,
+    analyze,
+    simulate,
+)
 
 
 @asynccontextmanager
@@ -198,13 +206,66 @@ def change(pid: str, body: Modification, key: Optional[str] = None, user=Depends
     return store.save(user, d, pid, body.version)
 
 
+class SimulationRequest(BaseModel):
+    draft: Draft
+    actions: list[SimulationAction]
+
+
+@app.post("/api/analyze/simulate")
+def run_simulation(body: SimulationRequest):
+    return simulate(body.draft, body.actions)
+
+
+class LinkCreate(BaseModel):
+    question_keys: list[str]
+    expires_in_hours: int = 48
+
+
+@app.post("/api/projects/{pid}/links", status_code=201)
+def create_link(pid: str, body: LinkCreate, user=Depends(owner)):
+    if not (1 <= body.expires_in_hours <= 168):
+        raise HTTPException(422, "Link lifetime must be between 1 and 168 hours.")
+    return store.create_clarification_link(
+        user, pid, body.question_keys, body.expires_in_hours
+    )
+
+
+@app.get("/api/clarify/{token}")
+def read_clarification(token: str, request: Request):
+    if not allowed(("clarify_get", request.client.host if request.client else "local"), 30):
+        raise HTTPException(429, "Too many requests. Try again in one minute.")
+    if store.BROWSER:
+        raise HTTPException(409, "Clarification links require server storage.")
+    return store.get_clarification_link(token)
+
+
+class ClarificationSubmit(BaseModel):
+    answers: dict[str, str]
+    client_name: str = "Client (via link)"
+
+
+@app.post("/api/clarify/{token}")
+def submit_clarification(token: str, body: ClarificationSubmit, request: Request):
+    if not allowed(("clarify_post", request.client.host if request.client else "local"), 10):
+        raise HTTPException(429, "Too many requests. Try again in one minute.")
+    if store.BROWSER:
+        raise HTTPException(409, "Clarification links require server storage.")
+    return store.submit_clarification_link(token, body.answers, body.client_name)
+
+
+@app.get("/api/projects/{pid}/compare")
+def compare(pid: str, v1: int, v2: int, user=Depends(owner)):
+    return store.compare_versions(user, pid, v1, v2)
+
+
+@app.get("/api/projects/{pid}/approvals")
+def approvals(pid: str, user=Depends(owner)):
+    return store.list_approvals(user, pid)
+
+
 @app.post("/api/projects/{pid}/review")
 def review(pid: str, version: int, user=Depends(owner)):
-    d = Draft.model_validate(store.load(user, pid)["draft"])
-    if not analyze(d)["ready"]:
-        raise HTTPException(409, "Resolve open decisions first.")
-    d.approved = True
-    return store.save(user, d, pid, version)
+    return store.record_approval(user, pid, version, "Reviewer", "reviewer_session")
 
 
 assets = Path(__file__).resolve().parents[1] / "web" / "dist"

@@ -1,3 +1,36 @@
+export type Message = {
+  id: string;
+  author: string;
+  source_type: "initial" | "followup" | "upload" | "client_link";
+  timestamp: number;
+  order: number;
+  body: string;
+};
+export type ConflictResolution = {
+  key: string;
+  current_value: string;
+  current_source_id: string;
+  status: "superseded" | "resolved" | "unresolved";
+  reason: string;
+  resolved_by: string;
+  resolved_at: number;
+};
+export type DependencyEdge = {
+  from_key: string;
+  to_key: string;
+  basis: string;
+  kind: "blocks" | "informs";
+  critical: boolean;
+};
+export type RequirementHistoryEntry = {
+  message_id: string;
+  author: string;
+  order: number;
+  value: string;
+  status: string;
+  relation: "initial" | "new" | "supersedes" | "contradiction" | "unclear_revision";
+  evidence: Evidence[];
+};
 export type Change = {
   key: string;
   kind: "client" | "edit" | "verify" | "flag" | "reset" | "question";
@@ -9,7 +42,10 @@ export type Draft = {
   text: string;
   domain: string;
   role: string;
+  messages?: Message[];
   changes: Change[];
+  resolutions?: ConflictResolution[];
+  deferred_keys?: string[];
   checked: string[];
   approved: boolean;
   notes: string;
@@ -17,6 +53,8 @@ export type Draft = {
 };
 export type Evidence = {
   source: string;
+  source_label?: string;
+  message_order?: number;
   start: number;
   end: number;
   quote: string;
@@ -42,6 +80,13 @@ export type Item = {
   severity: string;
   impact: number;
   likelihood: number;
+  history?: RequirementHistoryEntry[];
+  depends_on?: string[];
+  blocks?: string[];
+  downstream_affected?: string[];
+  deferrable?: boolean;
+  deferred?: boolean;
+  resolution?: ConflictResolution;
 };
 export type Analysis = {
   items: Item[];
@@ -53,6 +98,9 @@ export type Analysis = {
   band: string;
   groups: { name: string; weight: number; total: number; done: number }[];
   blockers: number;
+  critical_blockers?: string[];
+  deferrable_items?: string[];
+  dependencies?: DependencyEdge[];
   advice: [string, string][];
   version: string;
 };
@@ -77,7 +125,10 @@ export const initial: Draft = {
   text: "",
   domain: "Technology",
   role: "Freelance developer",
+  messages: [],
   changes: [],
+  resolutions: [],
+  deferred_keys: [],
   checked: [],
   notes: "",
   candidates: [],

@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  ClarifyPage,
+  ConversationPanel,
+  DependencyAndSimulationPanel,
+} from "./Round3Panels";
+import {
   FilePlus2,
   FolderOpen,
   CircleHelp,
@@ -1850,4 +1855,7 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+const clarifyToken = new URLSearchParams(window.location.search).get("clarify");
+createRoot(document.getElementById("root")!).render(
+  clarifyToken ? <ClarifyPage token={clarifyToken} /> : <App />,
+);
